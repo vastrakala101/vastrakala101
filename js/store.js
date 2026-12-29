@@ -1,15 +1,15 @@
 // Talks to the Google Sheet (through Apps Script), or to throwaway sample data.
-import { CATEGORIES, FLOW, sameCustomer } from './logic.js';
+import { CATEGORIES, FLOW, sameCustomer, sameName } from './logic.js';
 import { addMonths, today, isoDate } from './calendar.js';
 
 const KEY = 'vastrakala.connection';
 const CACHE = 'vastrakala.cache';
 const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 
-const EMPTY = () => ({ orders: [], purchases: [], customers: [], syncedAt: null, oldScript: false });
+const EMPTY = () => ({ orders: [], purchases: [], customers: [], vendors: [], syncedAt: null, noCustomers: false, noVendors: false });
 export const db = EMPTY();
-/** A Google script from before customers existed does not send them. */
-const accept = data => Object.assign(db, { customers: [] }, data, { syncedAt: Date.now(), oldScript: !data.customers });
+/** An older Google script does not send customers or vendors. */
+const accept = data => Object.assign(db, { customers: [], vendors: [] }, data, { syncedAt: Date.now(), noCustomers: !data.customers, noVendors: !data.vendors });
 export let connection = read(KEY);
 export let demo = false;
 
@@ -52,6 +52,8 @@ export async function connect(url, passcode) {
 export function disconnect() {
   connection = null; demo = false;
   localStorage.removeItem(KEY); localStorage.removeItem(CACHE);
+  photos.clear();
+  globalThis.caches?.delete(PHOTOS);
   Object.assign(db, EMPTY());
 }
 
@@ -67,9 +69,10 @@ function put(table, rec) {
 }
 
 export async function save(table, record) {
-  const { customer, ...saved } = demo ? demoSave(table, record) : await call({ action: 'save', table, record });
+  const { customer, vendor, ...saved } = demo ? demoSave(table, record) : await call({ action: 'save', table, record });
   put(table, saved);
   if (customer) put('customers', customer); // saving an order can create or update its customer
+  if (vendor) put('vendors', vendor); // and a purchase its vendor
   keep();
   return saved;
 }
@@ -78,6 +81,34 @@ export async function remove(table, id) {
   if (!demo) await call({ action: 'delete', table, id });
   db[table] = db[table].filter(x => x.id !== id);
   keep();
+}
+
+/* ---------- Photos ---------- */
+
+const PHOTOS = 'vk-photos'; // photos already seen, so they open without internet
+const photos = new Map();
+const photoKey = id => new URL('photo/' + id, location.href).href;
+
+async function keepPhoto(id, src) {
+  photos.set(id, src);
+  if (demo) return;
+  try { await (await caches.open(PHOTOS)).put(photoKey(id), new Response(src)); } catch { /* only the offline copy is lost */ }
+}
+
+export async function photo(id) {
+  if (photos.has(id)) return photos.get(id);
+  if (demo) throw new Error('No photo');
+  let src = null;
+  try { src = await (await (await caches.open(PHOTOS)).match(photoKey(id)))?.text(); } catch { /* fetch it instead */ }
+  if (!src) src = await call({ action: 'photo', id });
+  await keepPhoto(id, src);
+  return src;
+}
+
+export async function addPhoto(src) {
+  const id = demo ? 'sample-photo-' + crypto.randomUUID() : (await call({ action: 'addPhoto', data: src })).id;
+  await keepPhoto(id, src);
+  return id;
 }
 
 /* ---------- Sample data ---------- */
@@ -94,6 +125,12 @@ function demoSave(table, { isNew, ...rec }) {
   const old = db[table].find(x => x.id === rec.id) || {};
   const out = { ...old, ...rec };
   if (table === 'customers') out.customerNo ||= demoNo();
+  const vendorNo = 'VN-' + String(db.vendors.length + 1).padStart(4, '0');
+  if (table === 'vendors') out.vendorNo ||= vendorNo;
+  if (table === 'purchases' && out.supplier) {
+    out.vendor = db.vendors.find(v => sameName(v.name, out.supplier)) || { id: crypto.randomUUID(), vendorNo, name: out.supplier };
+    out.vendorNo = out.vendor.vendorNo;
+  }
   if (table === 'orders') {
     if (isNew || rec.name) { out.customer = demoCustomer(out, isNew); out.customerNo = out.customer.customerNo; }
     out.status ||= 'New';
@@ -115,6 +152,8 @@ export function startDemo() {
   const places = ['Kathmandu', 'Lalitpur', 'Bhaktapur', 'Pokhara', 'Butwal'];
   const now = today(), thisMonth = now.slice(0, 7);
   const orders = [], purchases = [];
+  const vendors = [['Sample Fabric House', 'Cotton and linen fabric'], ['Sample Wholesale', 'Ready-made kurtas'], ['Sample Tailor', 'Stitching'], ['Sample Packaging', 'Mailers and tags']]
+    .map(([name, sells], i) => ({ id: 'demo-vendor-' + i, vendorNo: 'VN-000' + (i + 1), name, sells, contact: '', phone: '', social: '', address: places[i], notes: '', photos: '' }));
   const customers = people.map((name, i) => ({
     id: 'demo-customer-' + i, customerNo: 'VC-000' + (i + 1), name, phone: '980000000' + (i + 1), altPhone: '', social: '@sample', age: '',
     address: places[i % places.length], deliveryType: i % 2 ? 'Home' : 'Branch', notes: i ? '' : 'Size M. Prefers cotton and light colours.',
@@ -145,10 +184,11 @@ export function startDemo() {
     for (let k = 0; k < 4; k++) {
       purchases.push({
         id: `demo-purchase-${ym}-${k}`, date: `${ym}-${String(1 + rnd(maxDay)).padStart(2, '0')}`,
-        item: ['Cotton fabric', 'Kurta stock', 'Tailoring', 'Poly mailers'][k], category: CATEGORIES[k], supplier: 'Sample supplier',
+        item: ['Cotton fabric', 'Kurta stock', 'Tailoring', 'Poly mailers'][k], category: CATEGORIES[k], supplier: vendors[k].name, vendorNo: vendors[k].vendorNo, photos: '',
+        quantity: ['20 metres', '5 pieces', '8 pieces', '100 pieces'][k],
         amount: [6000 + rnd(5) * 1000, 4000 + rnd(6) * 500, 1500 + rnd(4) * 500, 400 + rnd(5) * 100][k], note: '',
       });
     }
   }
-  Object.assign(db, { orders, purchases, customers, syncedAt: null, oldScript: false });
+  Object.assign(db, { orders, purchases, customers, vendors, syncedAt: null, noCustomers: false, noVendors: false });
 }

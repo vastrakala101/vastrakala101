@@ -31,7 +31,7 @@ export const shortRs = n => {
   return trim(n);
 };
 
-function group(list, key, value) {
+export function group(list, key, value) {
   const totals = new Map();
   for (const x of list) {
     const k = String(key(x) || '').trim() || 'Not set';
@@ -47,7 +47,7 @@ export function monthSummary(orders, purchases, ym, cal = 'AD') {
   const sales = sum(sold, o => o.total);
   const spent = sum(bought, p => p.amount);
   return {
-    ym, sales, spent, left: sales - spent,
+    ym, bought, sales, spent, left: sales - spent,
     placed: placed.length,
     lost: placed.length - sold.length,
     toCollect: sum(sold, balance),
@@ -108,6 +108,31 @@ export function persona(c, orders) {
     last: all[0]?.orderDate || '', first: all.at(-1)?.orderDate || '',
   };
 }
+
+/** What the purchases say about one vendor. */
+export function vendorProfile(v, purchases) {
+  const all = purchases.filter(p => v.vendorNo && p.vendorNo === v.vendorNo).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const spent = sum(all, p => p.amount), everything = sum(purchases, p => p.amount);
+  return {
+    purchases: all, count: all.length, spent,
+    average: all.length ? Math.round(spent / all.length) : 0,
+    share: everything ? Math.round(spent / everything * 100) : 0,
+    items: group(all, p => p.item, p => p.amount),
+    last: all[0]?.date || '', first: all.at(-1)?.date || '',
+  };
+}
+
+export const sameName = (a, b) => nameKey(a) !== '' && nameKey(a) === nameKey(b);
+export function searchVendors(vendors, q) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return vendors.filter(v => {
+    const text = [v.vendorNo, v.name, v.contact, v.phone, v.social, v.sells, v.address].join(' ').toLowerCase();
+    return words.every(w => text.includes(w));
+  });
+}
+
+/** Photos are kept as Drive links in the sheet; the app only needs their IDs. */
+export const photoIds = text => String(text || '').match(/[\w-]{20,}/g) || [];
 
 /** Customers matching every word typed: name, any phone, social name or ID. */
 export function searchCustomers(customers, q) {

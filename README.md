@@ -12,7 +12,8 @@ Use the Google account that belongs to the business, because the sheet will hold
 2. Open **Extensions > Apps Script**. Delete what is in the editor, paste in everything from `google-apps-script/Code.gs`, and save.
 3. Go back to the sheet and reload the page. After a few seconds a **Vastrakala** menu appears next to Help.
 4. Choose **Vastrakala > Set up / change passcode**.##Suff1ns@2055 Google asks for permission the first time. It may say the app is not verified, because you wrote it yourself: choose **Advanced**, then **Go to (project name)**, then **Allow**. If the passcode box does not open afterwards, choose the menu item again.
-5. Type a passcode of at least 8 characters. The **Orders**, **Customers** and **Purchases** tabs are created.
+5. Type a passcode of at least 8 characters. The **Orders**, **Customers**, **Purchases** and **Vendors** tabs are created.
+   Then choose **Vastrakala > Allow photos** once.
 6. In the Apps Script tab, choose **Deploy > New deployment**. Click the gear and pick **Web app**, then set:
    - Execute as: **Me**
    - Who has access: **Anyone**
@@ -56,6 +57,15 @@ Every customer gets a permanent ID such as `VC-0001` with their first order. The
 - **Changed details:** a new order updates the customer's phone, address and other details.
 - **Older orders:** they get customer IDs automatically the first time the app refreshes.
 
+## Vendors and sample photos
+
+Every vendor gets a permanent ID such as `VN-0001` with the first purchase from them. Vendors are recognised by name, so pick the suggestion while typing instead of spelling the name differently. To correct a name, use **Edit vendor**; past purchases follow.
+
+- **Purchases > Vendors** lists where you spent most. A vendor's page shows what you bought, how much, and every sample photo.
+- **Photos:** add up to 5 to a purchase or a vendor, from the camera or the gallery. They are made smaller before they are sent.
+- **Where photos are kept:** in the folder `Vastrakala photos` in your Google Drive. The folder is private; the app shows photos only with your passcode. Do not move files out of that folder.
+- **Deleting** a photo, or a purchase with photos, moves the files to the Drive bin, where you can restore them for 30 days.
+
 ## AD and BS dates
 
 The **AD / BS** switch at the top changes the whole app: in BS, the monthly overview runs from the first to the last day of the Nepali month. Each phone remembers its own choice. Forms show both calendars, and filling in one fills in the other.
@@ -71,4 +81,4 @@ The Google Sheet always stores AD dates, so type AD dates (`2026-12-30`) if you 
 - **Two phones:** each one updates when you open the app or tap the refresh button.
 - **Lost phone:** change the passcode from the Vastrakala menu in the sheet. The old one stops working at once, but the copy already on that phone stays there.
 - **To change the passcode on your phone:** Settings > Disconnect this phone, then connect again.
-- **If `Code.gs` changes later:** paste the new version, then **Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy**. This keeps the same URL.
+- **If `Code.gs` changes later:** paste the new version and save. Reload the sheet and choose **Vastrakala > Allow photos** (Google may ask for permission again). Then **Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy**. This keeps the same URL.

@@ -7,8 +7,11 @@ const main = document.querySelector('main');
 const toastBox = document.querySelector('#toast');
 const CAL = 'vastrakala.calendar';
 const cal0 = localStorage.getItem(CAL) === 'BS' ? 'BS' : 'AD';
-const ui = { cal: cal0, month: C.monthOf(C.today(), cal0), span: 6, table: false, q: '', status: 'All', shown: 40, cq: '', group: 'All' };
+const ui = { cal: cal0, month: C.monthOf(C.today(), cal0), span: 6, table: false, q: '', status: 'All', shown: 40, cq: '', group: 'All', vq: '', vsort: 'Most spent' };
 const DRAFT = 'vastrakala.draft';
+const OLD_SCRIPT = '<p class="notice">This needs the newer Google script. Paste the new Code.gs and deploy a new version. README.md explains how.</p>';
+const viewer = document.querySelector('#viewer');
+viewer.addEventListener('click', () => viewer.close());
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const go = hash => { location.hash = hash; };
@@ -110,6 +113,7 @@ function home() {
   <section><h2>Best sellers</h2>${rankList(m.products, L.rs, 'No sales this month yet.')}</section>
   <section><h2>Where orders came from</h2>${rankList(m.media, n => plural(n, 'order'), 'No orders this month yet.')}</section>
   <section><h2>What you spent on</h2>${rankList(m.categories, L.rs, 'No purchases recorded this month.')}</section>
+  <section><h2>Where you bought from</h2>${rankList(L.group(m.bought, vendorName, p => p.amount), L.rs, 'No purchases recorded this month.')}</section>
   </div>`;
 }
 
@@ -214,7 +218,7 @@ function customerList() {
 
 const customers = () => `
   <div class="head"><h1>Customers</h1><a class="btn small" href="#/customer/new">Add customer</a></div>
-  ${db.oldScript ? '<p class="notice">Customers need the newer Google script. Paste the new Code.gs and deploy a new version. README.md explains how.</p>' : ''}
+  ${db.noCustomers ? OLD_SCRIPT : ''}
   <input type="search" id="cq" placeholder="Name, mobile number or customer ID" aria-label="Search customers" value="${esc(ui.cq)}">
   <div class="chips" role="group" aria-label="Filter customers">${['All', 'Frequent', 'Balance due'].map(g => `<button type="button" data-act="group" data-group="${g}" aria-pressed="${ui.group === g}">${g}</button>`).join('')}</div>
   <div id="list">${customerList()}</div>`;
@@ -291,6 +295,128 @@ function pick(form, c) {
   showLinked(form);
   keepDraft(form);
 }
+
+/* ---------- Photos ---------- */
+
+const photoImg = (id, text = 'Sample photo') => `<button type="button" class="photo" data-act="view"><img data-photo="${esc(id)}" alt="${esc(text)}"></button>`;
+
+/** Photos are fetched only when they come near the screen. */
+const watcher = new IntersectionObserver(entries => entries.forEach(async ({ isIntersecting, target }) => {
+  if (!isIntersecting) return;
+  watcher.unobserve(target);
+  try { target.src = await store.photo(target.dataset.photo); } catch { target.closest('.photo')?.classList.add('lost'); }
+}), { rootMargin: '200px' });
+const loadPhotos = () => main.querySelectorAll('img[data-photo]:not([src])').forEach(i => watcher.observe(i));
+
+const MAX_PHOTOS = 5;
+let picked = []; // photos of the open form: { id } when saved, { src } when new
+
+const photoField = text => {
+  picked = L.photoIds(text).map(id => ({ id }));
+  return db.noVendors ? '' : `<div class="field">Sample photos<div id="photos">${photoBox()}</div></div>`;
+};
+const photoBox = () => `${picked.map((p, i) => `<span class="shot"><button type="button" class="photo" data-act="view"><img ${p.src ? `src="${esc(p.src)}"` : `data-photo="${esc(p.id)}"`} alt="Sample photo ${i + 1}"></button><button type="button" class="cross" data-act="drop-photo" data-n="${i}" aria-label="Remove photo ${i + 1}">×</button></span>`).join('')}
+  ${picked.length < MAX_PHOTOS ? '<label class="add-photo"><input type="file" id="photo-file" accept="image/*" multiple aria-label="Add photos"><span aria-hidden="true">+</span>Add photo</label>' : ''}`;
+function showPhotos() { main.querySelector('#photos').innerHTML = photoBox(); loadPhotos(); }
+
+/** Phone photos are several MB; about 1100 px is plenty to recognise a fabric. */
+async function shrink(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1100 / Math.max(bitmap.width, bitmap.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bitmap.width * scale); c.height = Math.round(bitmap.height * scale);
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.drawImage(bitmap, 0, 0, c.width, c.height);
+  bitmap.close();
+  return c.toDataURL('image/jpeg', .75);
+}
+
+async function addFiles(files) {
+  const room = MAX_PHOTOS - picked.length;
+  if (files.length > room) toast(`Up to ${MAX_PHOTOS} photos can be added here.`, true);
+  for (const f of files.slice(0, room)) {
+    try { picked.push({ src: await shrink(f) }); } catch { toast('That file could not be opened as a photo.', true); }
+  }
+  if (main.querySelector('#photos')) showPhotos();
+}
+
+/* ---------- Vendors ---------- */
+
+const vendorByNo = no => no ? db.vendors.find(v => v.vendorNo === no) : undefined;
+const vendorName = p => vendorByNo(p.vendorNo)?.name || p.supplier || '';
+const buyTabs = now => `<div class="seg wide-seg" role="group" aria-label="Purchases or vendors">${[['purchases', 'Purchases'], ['vendors', 'Vendors']].map(([k, t]) => `<button type="button" data-act="tab" data-to="${k}" aria-pressed="${k === now}">${t}</button>`).join('')}</div>`;
+
+function vendorList() {
+  const rows = L.searchVendors(db.vendors, ui.vq).map(v => ({ v, p: L.vendorProfile(v, db.purchases) }))
+    .sort((a, b) => (ui.vsort === 'Most spent' ? b.p.spent - a.p.spent : b.p.last.localeCompare(a.p.last)) || String(a.v.name).localeCompare(String(b.v.name)));
+  if (!rows.length) return `<p class="empty">${db.vendors.length ? 'No vendors match.' : 'No vendors yet. Each one is added automatically with the first purchase from them.'}</p>`;
+  return `<p class="count">${plural(rows.length, 'vendor')}</p><ul class="people">${rows.slice(0, ui.shown).map(({ v, p }) => `<li><a class="who" href="#/vendor/${esc(v.id)}">${initial(v)}
+    <span><b>${esc(v.name)}</b><small>${esc(v.vendorNo)}${v.sells ? `, ${esc(v.sells)}` : ''}</small><small>${plural(p.count, 'purchase')}${p.last ? `, last ${esc(dayName(p.last))}` : ''}</small></span><span class="end"><b>${L.rs(p.spent)}</b><small>${p.share}% of all</small></span></a></li>`).join('')}</ul>
+    ${rows.length > ui.shown ? '<button type="button" class="btn" data-act="more-vendors">Show more vendors</button>' : ''}`;
+}
+
+const vendors = () => `
+  <div class="head"><h1>Vendors</h1><a class="btn small" href="#/vendor/new">Add vendor</a></div>
+  ${buyTabs('vendors')}
+  ${db.noVendors ? OLD_SCRIPT : ''}
+  <input type="search" id="vq" placeholder="Name, phone or what they sell" aria-label="Search vendors" value="${esc(ui.vq)}">
+  <div class="chips" role="group" aria-label="Sort vendors">${['Most spent', 'Most recent'].map(s => `<button type="button" data-act="vsort" data-sort="${s}" aria-pressed="${ui.vsort === s}">${s}</button>`).join('')}</div>
+  <div id="list">${vendorList()}</div>`;
+
+const purchaseRow = (p, showVendor) => {
+  const shot = L.photoIds(p.photos)[0];
+  return `<li><a href="#/purchase/${esc(p.id)}">${shot ? `<span class="photo mini"><img data-photo="${esc(shot)}" alt=""></span>` : ''}<span class="grow"><b>${esc(p.item || 'No item name')}</b><small>${esc([p.quantity, showVendor && vendorName(p), showVendor && p.category, dayName(p.date)].filter(Boolean).join(', '))}</small></span><b>${L.rs(p.amount)}</b></a></li>`;
+};
+
+function vendor(id) {
+  const v = db.vendors.find(x => x.id === id);
+  if (!v) return missing('vendor', '#/vendors');
+  const p = L.vendorProfile(v, db.purchases);
+  const line = (k, text) => text ? `<div><dt>${k}</dt><dd>${esc(text)}</dd></div>` : '';
+  const shots = [...L.photoIds(v.photos).map(x => [x, v.name]), ...p.purchases.flatMap(b => L.photoIds(b.photos).map(x => [x, b.item]))];
+  const wa = L.waNumber(v.phone);
+  const contact = line('Contact person', v.contact) + line('Phone', v.phone) + line('Social media', v.social) + line('Address', v.address);
+  return `
+  <a class="back" href="#/vendors">Back to vendors</a>
+  <div class="who big">${initial(v)}<span><h1>${esc(v.name)}</h1><small>Vendor ID ${esc(v.vendorNo)}</small></span></div>
+  <div class="trio"><a class="btn primary" href="#/purchase/new/${esc(id)}">Add purchase</a>${v.phone ? `<a class="btn" href="tel:${esc(v.phone.replace(/[^\d+]/g, ''))}">Call</a><a class="btn" target="_blank" rel="noopener" href="https://wa.me/${wa}">WhatsApp</a>` : ''}</div>
+  <section><h2>At a glance</h2>
+    <div class="facts">
+      <div><b>${p.count}</b>Purchases</div><div><b>${L.rs(p.spent)}</b>Total spent</div>
+      <div><b>${L.rs(p.average)}</b>Average purchase</div><div><b>${p.share}%</b>Of all your purchases</div>
+    </div>
+    <dl class="lines">${line('What they sell', v.sells)}${line('Last purchase', p.last && C.dayBoth(p.last, ui.cal))}${line('Buying since', p.first && dayName(p.first))}</dl></section>
+  <section><h2>What you bought</h2>${rankList(p.items, L.rs, 'Nothing bought from this vendor yet.')}</section>
+  <section><h2>Sample photos</h2>${shots.length ? `<div class="gallery">${shots.slice(0, 30).map(([x, text]) => `<figure>${photoImg(x, text || 'Sample photo')}<figcaption>${esc(text)}</figcaption></figure>`).join('')}</div>` : '<p>No photos yet. Add them to a purchase, or to this vendor with Edit vendor.</p>'}</section>
+  ${v.notes ? `<section><h2>Notes</h2><p>${esc(v.notes)}</p></section>` : ''}
+  ${contact ? `<section><h2>Contact</h2><dl class="lines">${contact}</dl></section>` : ''}
+  ${p.count ? `<section><h2>Purchase history</h2><ul class="plain">${p.purchases.map(x => purchaseRow(x, false)).join('')}</ul></section>` : ''}
+  <div class="pair"><a class="btn" href="#/vendor/${esc(id)}/edit">Edit vendor</a>${p.count ? '' : `<button type="button" class="btn danger" data-act="delete" data-table="vendors" data-id="${esc(id)}">Delete vendor</button>`}</div>`;
+}
+
+function vendorForm(id) {
+  const old = id && db.vendors.find(x => x.id === id);
+  if (id && !old) return missing('vendor', '#/vendors');
+  const v = old || {};
+  return `
+  <a class="back" href="#/vendor${old ? '/' + esc(id) : 's'}">Back</a>
+  <h1>${old ? `Edit ${esc(v.vendorNo)}` : 'Add vendor'}</h1>
+  <form id="vendor-form" data-id="${esc(v.id || newId())}" ${old ? '' : 'data-new'}>
+    ${field('Vendor or shop name', 'name', v.name, 'autocomplete="off" autocapitalize="words" required')}
+    ${field('What they sell', 'sells', v.sells, 'autocomplete="off"')}
+    ${field('Contact person', 'contact', v.contact, 'autocomplete="off" autocapitalize="words"')}
+    ${field('Phone number', 'phone', v.phone, 'type="tel" autocomplete="off"')}
+    ${field('Social media username / details', 'social', v.social, 'autocomplete="off" autocapitalize="none"')}
+    <label class="field">Full address<textarea name="address" rows="2">${esc(v.address)}</textarea></label>
+    ${photoField(v.photos)}
+    <label class="field">Notes<textarea name="notes" rows="3" placeholder="Rates, credit terms, quality">${esc(v.notes)}</textarea></label>
+    <button class="btn primary">${old ? 'Save changes' : 'Save vendor'}</button>
+  </form>`;
+}
+
+const vendorMatches = q => L.searchVendors(db.vendors, q).filter(v => !L.sameName(v.name, q)).slice(0, 4)
+  .map(v => `<button type="button" class="who" data-act="pick-vendor" data-no="${esc(v.vendorNo)}">${initial(v)}<span><b>${esc(v.name)}</b><small>${esc(v.vendorNo)}${v.sells ? `, ${esc(v.sells)}` : ''}</small></span></button>`).join('');
 
 const missing = (what, back) => `<h1>Not found</h1><p class="empty">This ${what} is no longer in the Google Sheet. <a href="${back}">Go back</a></p>`;
 
@@ -383,29 +509,34 @@ function purchases() {
   const last = ui.month >= thisMonth();
   return `
   <div class="head"><h1>Purchases</h1><a class="btn small" href="#/purchase/new">Add purchase</a></div>
+  ${buyTabs('purchases')}
   <div class="month">
     <button type="button" class="icon" data-act="step" data-n="-1" aria-label="Previous month">‹</button>
     <h2>${monthName(ui.month)}<small>${C.otherRange(ui.month, ui.cal)}</small></h2>
     <button type="button" class="icon" data-act="step" data-n="1" aria-label="Next month" ${last ? 'disabled' : ''}>›</button>
   </div>
   ${list.length ? `<section><p class="due-line"><span>Total purchases</span><output>${L.rs(list.reduce((t, p) => t + L.num(p.amount), 0))}</output></p>
-  <ul class="plain">${list.map(p => `<li><a href="#/purchase/${esc(p.id)}"><span><b>${esc(p.item || 'No item name')}</b><small>${esc([p.category, p.supplier, dayName(p.date)].filter(Boolean).join(', '))}</small></span><b>${L.rs(p.amount)}</b></a></li>`).join('')}</ul></section>`
+  <ul class="plain">${list.map(p => purchaseRow(p, true)).join('')}</ul></section>`
     : `<p class="empty">Nothing bought in ${monthName(ui.month)}. Add fabric, stock, packaging and other business costs here.</p>`}`;
 }
 
-function purchaseForm(id) {
+function purchaseForm(id, forVendor) {
   const old = id !== 'new' && db.purchases.find(x => x.id === id);
   if (id !== 'new' && !old) return missing('purchase', '#/purchases');
-  const p = old || { date: C.today() };
+  const from = db.vendors.find(v => v.id === forVendor);
+  const p = old || { date: C.today(), supplier: from?.name, vendorNo: from?.vendorNo };
+  const known = vendorByNo(p.vendorNo);
   return `
   <a class="back" href="#/purchases">Back to purchases</a>
   <h1>${old ? 'Edit purchase' : 'Add purchase'}</h1>
   <form id="purchase-form" data-id="${esc(p.id || newId())}" ${old ? '' : 'data-new'}>
     ${dateField('Date', 'date', p.date, 'required')}
     ${field('What did you buy?', 'item', p.item, 'autocomplete="off" required')}
-    ${money('Amount', 'amount', p.amount, 'required')}
+    <div class="pair">${money('Amount', 'amount', p.amount, 'required')}${field('Quantity', 'quantity', p.quantity, 'autocomplete="off" placeholder="5 metres"')}</div>
     ${radios('Category', 'category', withValue(L.CATEGORIES, p.category), p.category)}
-    ${field('Supplier', 'supplier', p.supplier, 'autocomplete="off"')}
+    ${field('Vendor or shop name', 'supplier', vendorName(p), 'autocomplete="off" autocapitalize="words"')}
+    <div id="vendor-matches" aria-live="polite">${old && known ? `<a href="#/vendor/${esc(known.id)}">See everything from ${esc(known.name)}</a>` : ''}</div>
+    ${photoField(p.photos)}
     <label class="field">Note<textarea name="note" rows="2">${esc(p.note)}</textarea></label>
     <button class="btn primary">${old ? 'Save changes' : 'Save purchase'}</button>
     ${old ? `<button type="button" class="btn danger" data-act="delete" data-table="purchases" data-id="${esc(id)}">Delete purchase</button>` : ''}
@@ -448,13 +579,16 @@ function render(keepScroll = false) {
     new: () => orderForm(null, id),
     customer: () => id === 'new' ? customerForm() : sub === 'edit' ? customerForm(id) : customer(id),
     order: () => sub === 'edit' ? orderForm(id) : order(id),
-    purchase: () => purchaseForm(id || 'new'),
+    vendors,
+    vendor: () => id === 'new' ? vendorForm() : sub === 'edit' ? vendorForm(id) : vendor(id),
+    purchase: () => purchaseForm(id || 'new', sub),
   };
   main.innerHTML = ready ? (Object.hasOwn(views, page) ? views[page]() : home()) : settings();
-  const tab = { order: 'orders', customer: 'customers', purchase: 'purchases' }[page] || page;
+  const tab = { order: 'orders', customer: 'customers', purchase: 'purchases', vendor: 'purchases', vendors: 'purchases' }[page] || page;
   document.querySelectorAll('nav a').forEach(a => {
     if (a.hash === '#/' + tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  loadPhotos();
   markCalendar();
   document.body.classList.toggle('locked', !ready);
   document.querySelector('#demo').hidden = !store.demo;
@@ -516,13 +650,28 @@ const actions = {
     form.querySelector('#find').focus();
     keepDraft(form);
   },
+  tab: b => go('#/' + b.dataset.to),
+  vsort: b => {
+    ui.vsort = b.dataset.sort; ui.shown = 40;
+    main.querySelectorAll('[data-act=vsort]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    main.querySelector('#list').innerHTML = vendorList();
+  },
+  'more-vendors': () => { ui.shown += 40; main.querySelector('#list').innerHTML = vendorList(); },
+  'pick-vendor': b => { b.closest('form').elements.supplier.value = vendorByNo(b.dataset.no).name; main.querySelector('#vendor-matches').innerHTML = ''; },
+  'drop-photo': b => { picked.splice(Number(b.dataset.n), 1); showPhotos(); },
+  view: b => {
+    const src = b.querySelector('img').src;
+    if (!src) return;
+    viewer.querySelector('img').src = src;
+    viewer.showModal();
+  },
   status: b => setStatus(b, b.dataset.id, b.dataset.status),
   received: async b => {
     const o = db.orders.find(x => x.id === b.dataset.id);
     if (await busy(b, 'Saving', () => store.save('orders', { id: o.id, received: L.num(o.received) + L.balance(o) }))) { toast('Payment recorded'); render(true); }
   },
   delete: async b => {
-    const { table, id } = b.dataset, what = { orders: 'order', customers: 'customer', purchases: 'purchase' }[table];
+    const { table, id } = b.dataset, what = { orders: 'order', customers: 'customer', purchases: 'purchase', vendors: 'vendor' }[table];
     if (!confirm(`Delete this ${what}? It is removed from the Google Sheet too.${what === 'order' ? ' To keep a record, set it to Cancelled instead.' : ''}`)) return;
     if (await busy(b, 'Deleting', () => store.remove(table, id))) { toast(`${what[0].toUpperCase()}${what.slice(1)} deleted`); go('#/' + table); }
   },
@@ -548,6 +697,8 @@ const values = form => ({ ...Object.fromEntries(new FormData(form)), id: form.da
 main.addEventListener('input', e => {
   if (e.target.id === 'q') { ui.q = e.target.value; ui.shown = 40; main.querySelector('#list').innerHTML = orderList(); return; }
   if (e.target.id === 'cq') { ui.cq = e.target.value; ui.shown = 40; main.querySelector('#list').innerHTML = customerList(); return; }
+  if (e.target.id === 'vq') { ui.vq = e.target.value; ui.shown = 40; main.querySelector('#list').innerHTML = vendorList(); return; }
+  if (e.target.name === 'supplier') { main.querySelector('#vendor-matches').innerHTML = e.target.value.trim() ? vendorMatches(e.target.value) : ''; return; }
   const box = e.target.closest('[data-date]');
   if (box) syncDate(box, e.target);
   const form = e.target.form;
@@ -573,6 +724,7 @@ main.addEventListener('keydown', e => {
 
 main.addEventListener('change', e => {
   const t = e.target;
+  if (t.id === 'photo-file') { addFiles([...t.files]); return; }
   if (t.dataset.act === 'pick-status') { setStatus(t, t.dataset.id, t.value); return; }
   // A known number with no name typed yet: choose that customer straight away.
   if (t.name === 'phone' && t.form.id === 'order-form' && 'new' in t.form.dataset && !t.form.elements.name.value && !t.form.elements.customerNo.value) {
@@ -594,10 +746,22 @@ main.addEventListener('submit', async e => {
   const rec = values(form), isNew = 'new' in form.dataset;
   for (const f of ['total', 'deliveryCharge', 'advance', 'received', 'amount']) if (f in rec) rec[f] = L.num(rec[f]);
   if (isNew) rec.isNew = true;
-  const table = { 'order-form': 'orders', 'customer-form': 'customers', 'purchase-form': 'purchases' }[form.id];
-  const before = db.customers.length;
+  const table = { 'order-form': 'orders', 'customer-form': 'customers', 'purchase-form': 'purchases', 'vendor-form': 'vendors' }[form.id];
+  const before = db.customers.length, vendorsBefore = db.vendors.length;
+  const shots = form.querySelector('#photos') ? picked : null;
   let saved;
-  if (!await busy(button, 'Saving', async () => { saved = await store.save(table, rec); })) return;
+  if (!await busy(button, 'Saving', async () => {
+    if (shots) {
+      const fresh = shots.filter(p => !p.id);
+      for (const [i, p] of fresh.entries()) {
+        button.textContent = `Uploading photo ${i + 1} of ${fresh.length}`;
+        p.id = await store.addPhoto(p.src); // kept, so trying again does not upload it twice
+      }
+      button.textContent = 'Saving';
+      rec.photos = shots.map(p => p.id).join('\n');
+    }
+    saved = await store.save(table, rec);
+  })) return;
   if (table === 'orders') {
     if (isNew) sessionStorage.removeItem(DRAFT);
     toast(isNew ? `Order ${saved.orderNo} saved${db.customers.length > before ? `. New customer ${saved.customerNo}` : ''}` : 'Changes saved');
@@ -605,9 +769,12 @@ main.addEventListener('submit', async e => {
   } else if (table === 'customers') {
     toast(isNew ? `Customer ${saved.customerNo} saved` : 'Changes saved');
     go('#/customer/' + saved.id);
+  } else if (table === 'vendors') {
+    toast(isNew ? `Vendor ${saved.vendorNo} saved` : 'Changes saved');
+    go('#/vendor/' + saved.id);
   } else {
     ui.month = C.monthOf(saved.date, ui.cal) || ui.month;
-    toast(isNew ? 'Purchase saved' : 'Changes saved');
+    toast(`${isNew ? 'Purchase saved' : 'Changes saved'}${db.vendors.length > vendorsBefore ? `. New vendor ${saved.vendorNo}` : ''}`);
     go('#/purchases');
   }
 });
