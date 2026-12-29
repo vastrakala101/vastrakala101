@@ -1,5 +1,5 @@
 // Lets the app open without internet. The newest files are always tried first.
-const CACHE = 'vastrakala-v4';
+const CACHE = 'vastrakala-v5';
 const FILES = ['./', 'index.html', 'style.css', 'js/app.js', 'js/calendar.js', 'js/logic.js', 'js/store.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/logo.png'];
 
 self.addEventListener('install', e => {

@@ -1,15 +1,15 @@
 // Talks to the Google Sheet (through Apps Script), or to throwaway sample data.
-import { CATEGORIES, FLOW, sameCustomer, sameName } from './logic.js';
+import { CATEGORIES, FLOW, sameCustomer, sameName, mergeSizes } from './logic.js';
 import { addMonths, today, isoDate } from './calendar.js';
 
 const KEY = 'vastrakala.connection';
 const CACHE = 'vastrakala.cache';
 const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 
-const EMPTY = () => ({ orders: [], purchases: [], customers: [], vendors: [], syncedAt: null, noCustomers: false, noVendors: false });
+const EMPTY = () => ({ orders: [], purchases: [], customers: [], vendors: [], syncedAt: null, noCustomers: false, noVendors: false, noSizes: false });
 export const db = EMPTY();
-/** An older Google script does not send customers or vendors. */
-const accept = data => Object.assign(db, { customers: [], vendors: [] }, data, { syncedAt: Date.now(), noCustomers: !data.customers, noVendors: !data.vendors });
+/** An older Google script does not know customers, vendors, or order photos and sizes. */
+const accept = data => Object.assign(db, { customers: [], vendors: [] }, data, { syncedAt: Date.now(), noCustomers: !data.customers, noVendors: !data.vendors, noSizes: !(data.version >= 2) });
 export let connection = read(KEY);
 export let demo = false;
 
@@ -132,7 +132,11 @@ function demoSave(table, { isNew, ...rec }) {
     out.vendorNo = out.vendor.vendorNo;
   }
   if (table === 'orders') {
-    if (isNew || rec.name) { out.customer = demoCustomer(out, isNew); out.customerNo = out.customer.customerNo; }
+    if (isNew || rec.name) { 
+      out.customer = demoCustomer(out, isNew);
+      out.customer = { ...out.customer, measurements: mergeSizes(out.customer.measurements, out.measurements) };
+      out.customerNo = out.customer.customerNo;
+    }
     out.status ||= 'New';
     out.orderNo ||= 'VK-' + String(db.orders.length + 1).padStart(4, '0');
     if (out.status !== old.status) {
@@ -156,7 +160,8 @@ export function startDemo() {
     .map(([name, sells], i) => ({ id: 'demo-vendor-' + i, vendorNo: 'VN-000' + (i + 1), name, sells, contact: '', phone: '', social: '', address: places[i], notes: '', photos: '' }));
   const customers = people.map((name, i) => ({
     id: 'demo-customer-' + i, customerNo: 'VC-000' + (i + 1), name, phone: '980000000' + (i + 1), altPhone: '', social: '@sample', age: '',
-    address: places[i % places.length], deliveryType: i % 2 ? 'Home' : 'Branch', notes: i ? '' : 'Size M. Prefers cotton and light colours.',
+    address: places[i % places.length], deliveryType: i % 2 ? 'Home' : 'Branch', notes: i ? '' : 'Prefers cotton and light colours.',
+    measurements: i ? '' : `Self | ${now} | inch | Shoulder 14.5 | Bust 36 | Waist 30 | Hip 39 | Sleeve length 18 | Top length 42\nDaughter | ${now} | inch | Height 44 | Bust 24 | Waist 22 | Top length 26`,
   }));
   for (let back = 11; back >= 0; back--) {
     const ym = addMonths(thisMonth, -back);
@@ -190,5 +195,5 @@ export function startDemo() {
       });
     }
   }
-  Object.assign(db, { orders, purchases, customers, vendors, syncedAt: null, noCustomers: false, noVendors: false });
+  Object.assign(db, { orders, purchases, customers, vendors, syncedAt: null, noCustomers: false, noVendors: false, noSizes: false });
 }

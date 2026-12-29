@@ -190,6 +190,8 @@ function order(id) {
     ${o.phone ? `<div class="pair"><a class="btn" href="tel:${esc(o.phone.replace(/[^\d+]/g, ''))}">Call</a><a class="btn" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(L.customerMessage(o))}" aria-label="Send update on WhatsApp">WhatsApp</a></div>` : ''}
     <dl class="lines">${detail('Product', o.product)}${detail('Instructions', o.description)}${detail('Phone', o.phone)}${detail('Alternative phone', o.altPhone)}${detail('Social media', o.social)}${detail('Age', o.age)}${detail('Address', o.address)}${detail('Delivery', o.deliveryType)}${detail('Dispatch date', o.dispatchDate && C.dayBoth(o.dispatchDate, ui.cal))}${detail('Courier / tracking no', o.trackingNo)}</dl>
   </section>
+  ${L.sizeLines(o.measurements).length ? `<section><h2>Sizes for tailoring</h2>${L.sizeLines(o.measurements).map(sizeCard).join('')}</section>` : ''}
+  ${gallery('Design and sample photos', L.photoIds(o.photos).map(x => [x, '']))}
   <div class="pair"><a class="btn" href="#/order/${esc(id)}/edit">Edit order</a><button type="button" class="btn danger" data-act="delete" data-table="orders" data-id="${esc(id)}">Delete order</button></div>`;
 }
 
@@ -244,7 +246,9 @@ function customer(id) {
       ${line('Last order', p.last && C.dayBoth(p.last, ui.cal))}
       ${line('Customer since', p.first && dayName(p.first))}
     </dl></section>
-  <section><h2>Notes</h2><p>${c.notes ? esc(c.notes) : 'Nothing noted yet. Sizes, measurements and favourite colours are useful here.'}</p></section>
+  <section><h2>Sizes for tailoring</h2>${L.sizeLines(c.measurements).map(sizeCard).join('') || '<p>No sizes yet. Add them with Edit customer, or while taking an order.</p>'}</section>
+  <section><h2>Notes</h2><p>${c.notes ? esc(c.notes) : 'Nothing noted yet. Favourite colours and fabrics are useful here.'}</p></section>
+  ${gallery('Design and sample photos', p.orders.flatMap(o => L.photoIds(o.photos).map(x => [x, o.product])))}
   <section><h2>Contact</h2><dl class="lines">${line('Phone', c.phone)}${line('Alternative phone', c.altPhone)}${line('Social media', c.social)}${line('Age', c.age)}${line('Address', c.address)}</dl></section>
   ${p.orders.length ? `<section><h2>Order history</h2><ul class="plain">${p.orders.map(o => `<li><a href="#/order/${esc(o.id)}"><span><b>${esc(o.product || 'No product')}</b><small>${esc(o.orderNo)}, ${esc(dayName(o.orderDate))}, ${esc(L.statusOf(o))}</small></span><b>${L.rs(o.total)}</b></a></li>`).join('')}</ul></section>` : ''}
   <div class="pair"><a class="btn" href="#/customer/${esc(id)}/edit">Edit customer</a>${p.orders.length ? '' : `<button type="button" class="btn danger" data-act="delete" data-table="customers" data-id="${esc(id)}">Delete customer</button>`}</div>`;
@@ -264,7 +268,9 @@ function customerForm(id) {
     <div class="pair">${field('Alternative phone', 'altPhone', c.altPhone, 'type="tel" autocomplete="off"')}${field('Age', 'age', c.age, 'inputmode="numeric" autocomplete="off"')}</div>
     <label class="field">Full address<textarea name="address" rows="2">${esc(c.address)}</textarea></label>
     ${radios('Preferred delivery', 'deliveryType', withValue(L.DELIVERY, c.deliveryType), c.deliveryType)}
-    <label class="field">Notes<textarea name="notes" rows="3" placeholder="Size, measurements, favourite colours">${esc(c.notes)}</textarea></label>
+    <label class="field">Notes<textarea name="notes" rows="3" placeholder="Favourite colours and fabrics">${esc(c.notes)}</textarea></label>
+    ${db.noSizes ? '' : `<h2>Sizes for tailoring</h2>${(L.sizeLines(c.measurements).length ? L.sizeLines(c.measurements) : ['']).map(l => sizeFold(l, l ? L.parseSizes(l).person : 'Enter sizes', false)).join('')}
+    <button type="button" class="link" data-act="add-sizes">Add sizes for another person</button>`}
     <button class="btn primary">${old ? 'Save changes' : 'Save customer'}</button>
   </form>`;
 }
@@ -293,10 +299,16 @@ function pick(form, c) {
   if (!way.some(r => r.checked)) way.forEach(r => { r.checked = r.value === c.deliveryType; });
   form.querySelector('#find').value = '';
   showLinked(form);
+  showSaved(form, c);
+  const lines = L.sizeLines(c.measurements);
+  // Several people on file: the right one has to be tapped, never guessed.
+  if (form.querySelector('.sizes') && !readSizes(form.querySelector('.sizes')) && lines.length === 1) useSizes(form, lines[0]);
   keepDraft(form);
 }
 
 /* ---------- Photos ---------- */
+
+const gallery = (title, shots) => shots.length ? `<section><h2>${title}</h2><div class="gallery">${shots.slice(0, 30).map(([x, text]) => `<figure>${photoImg(x, text || 'Photo')}${text ? `<figcaption>${esc(text)}</figcaption>` : ''}</figure>`).join('')}</div></section>` : '';
 
 const photoImg = (id, text = 'Sample photo') => `<button type="button" class="photo" data-act="view"><img data-photo="${esc(id)}" alt="${esc(text)}"></button>`;
 
@@ -311,9 +323,9 @@ const loadPhotos = () => main.querySelectorAll('img[data-photo]:not([src])').for
 const MAX_PHOTOS = 5;
 let picked = []; // photos of the open form: { id } when saved, { src } when new
 
-const photoField = text => {
+const photoField = (text, label = 'Sample photos', off = db.noVendors) => {
   picked = L.photoIds(text).map(id => ({ id }));
-  return db.noVendors ? '' : `<div class="field">Sample photos<div id="photos">${photoBox()}</div></div>`;
+  return off ? '' : `<div class="field">${label}<div id="photos">${photoBox()}</div></div>`;
 };
 const photoBox = () => `${picked.map((p, i) => `<span class="shot"><button type="button" class="photo" data-act="view"><img ${p.src ? `src="${esc(p.src)}"` : `data-photo="${esc(p.id)}"`} alt="Sample photo ${i + 1}"></button><button type="button" class="cross" data-act="drop-photo" data-n="${i}" aria-label="Remove photo ${i + 1}">×</button></span>`).join('')}
   ${picked.length < MAX_PHOTOS ? '<label class="add-photo"><input type="file" id="photo-file" accept="image/*" multiple aria-label="Add photos"><span aria-hidden="true">+</span>Add photo</label>' : ''}`;
@@ -340,6 +352,53 @@ async function addFiles(files) {
   }
   if (main.querySelector('#photos')) showPhotos();
 }
+
+/* ---------- Sizes for tailoring ---------- */
+
+/** The inputs for one person. They have no names: readSizes collects them into one line. */
+function sizeInputs(line) {
+  const s = L.parseSizes(line) || { person: 'Self', unit: 'inch', values: {}, other: '' };
+  return `<div class="sizes" data-was="${esc(line)}">
+    <div class="pair"><label class="field">Sizes for<input data-part="person" value="${esc(s.person)}" autocomplete="off" autocapitalize="words" placeholder="Self, or a name"></label>
+    <label class="field">Measured in<select data-part="unit">${L.UNITS.map(u => `<option ${u === s.unit ? 'selected' : ''}>${u}</option>`).join('')}</select></label></div>
+    <div class="size-grid">${L.SIZES.map(k => `<label class="field">${k}<input data-size="${k}" value="${esc(s.values[k])}" inputmode="decimal" autocomplete="off" maxlength="12"></label>`).join('')}</div>
+    <label class="field">Other sizes or fit<input data-part="other" value="${esc(s.other)}" autocomplete="off" maxlength="300" placeholder="Loose fit, slit length"></label></div>`;
+}
+
+/** One line of text for the sheet. The date only moves when something was changed. */
+function readSizes(box) {
+  const part = k => box.querySelector(`[data-part=${k}]`).value;
+  const was = box.dataset.was, before = L.parseSizes(was);
+  const values = Object.fromEntries([...box.querySelectorAll('[data-size]')].map(i => [i.dataset.size, i.value]));
+  const line = date => L.formatSizes({ person: part('person'), date, unit: part('unit'), values, other: part('other') });
+  return before && line(before.date) === L.formatSizes(before) ? was : line(C.today());
+}
+
+const sizeFold = (line, title, open) => `<details class="fold" ${open ? 'open' : ''}><summary>${esc(title)}</summary>${sizeInputs(line)}</details>`;
+
+function sizeCard(line) {
+  const s = L.parseSizes(line);
+  const cells = Object.entries(s.values).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
+  return `<div class="size-card"><p><b>${esc(s.person)}</b><small>In ${s.unit}${s.date ? `, measured ${esc(dayName(s.date))}` : ''}</small></p><dl>${cells}</dl>${s.other ? `<p class="other">${esc(s.other)}</p>` : ''}</div>`;
+}
+
+/** Buttons that fill the order with sizes already on file for this customer. */
+const savedSizes = c => L.sizeLines(c?.measurements).map((l, i) => `<button type="button" data-act="use-sizes" data-n="${i}">${esc(L.parseSizes(l).person)}</button>`).join('');
+
+function useSizes(form, line) {
+  const box = form.querySelector('#size-box');
+  if (box) box.innerHTML = sizeFold(line, 'Sizes', Boolean(line));
+}
+
+function showSaved(form, c) {
+  const el = form.querySelector('#size-saved');
+  if (!el) return;
+  const buttons = savedSizes(c);
+  el.innerHTML = buttons ? `<p class="count">Use saved sizes for</p><div class="chips wrap">${buttons}</div>` : '';
+}
+
+const sizeSection = o => db.noSizes ? `<h2>Photos and sizes</h2>${OLD_SCRIPT}` : `<h2>Sizes for tailoring</h2>
+    <div id="size-saved"></div><div id="size-box">${sizeFold(o.measurements || '', o.measurements ? 'Sizes' : 'Enter sizes', Boolean(o.measurements))}</div>`;
 
 /* ---------- Vendors ---------- */
 
@@ -467,7 +526,7 @@ function orderForm(id, forCustomer) {
   if (!id) { try { draft = JSON.parse(sessionStorage.getItem(DRAFT)); } catch { /* start clean */ } }
   const c = !id && db.customers.find(x => x.id === forCustomer);
   if (c && draft?.customerNo !== c.customerNo) {
-    draft = { orderDate: C.today(), status: 'New', customerNo: c.customerNo, deliveryType: c.deliveryType, ...Object.fromEntries(PERSON.map(k => [k, c[k]])) };
+    draft = { orderDate: C.today(), status: 'New', customerNo: c.customerNo, deliveryType: c.deliveryType, measurements: L.sizeLines(c.measurements).length === 1 ? L.sizeLines(c.measurements)[0] : '', ...Object.fromEntries(PERSON.map(k => [k, c[k]])) };
   }
   const o = old || draft || { orderDate: C.today(), status: 'New' };
   const products = [...new Set(db.orders.map(x => x.product).filter(Boolean))].slice(-100);
@@ -489,7 +548,9 @@ function orderForm(id, forCustomer) {
     <h2>Order and product details</h2>
     ${field('Product name', 'product', o.product, 'list="products" autocomplete="off" required')}
     <datalist id="products">${products.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
-    <label class="field">Description / special instructions<textarea name="description" rows="3" placeholder="Size, colour, measurements">${esc(o.description)}</textarea></label>
+    <label class="field">Description / special instructions<textarea name="description" rows="3" placeholder="Colour, style, special requests">${esc(o.description)}</textarea></label>
+    ${photoField(o.photos, 'Design or sample photos', db.noSizes)}
+    ${sizeSection(o)}
     <h2>Delivery and dispatch</h2>
     ${radios('Delivery type', 'deliveryType', withValue(L.DELIVERY, o.deliveryType), o.deliveryType)}
     ${dateField('Dispatch date', 'dispatchDate', o.dispatchDate)}
@@ -588,6 +649,8 @@ function render(keepScroll = false) {
   document.querySelectorAll('nav a').forEach(a => {
     if (a.hash === '#/' + tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  const orderEl = main.querySelector('#order-form');
+  if (orderEl) showSaved(orderEl, byNo(orderEl.elements.customerNo.value));
   loadPhotos();
   markCalendar();
   document.body.classList.toggle('locked', !ready);
@@ -644,7 +707,8 @@ const actions = {
   unlink: b => {
     const form = b.closest('form');
     form.elements.customerNo.value = '';
-    if ('new' in form.dataset) PERSON.forEach(k => { form.elements[k].value = ''; });
+    if ('new' in form.dataset) { PERSON.forEach(k => { form.elements[k].value = ''; }); useSizes(form, ''); }
+    showSaved(form, null);
     showLinked(form);
     form.querySelector('#find-box').hidden = false;
     form.querySelector('#find').focus();
@@ -658,6 +722,16 @@ const actions = {
   },
   'more-vendors': () => { ui.shown += 40; main.querySelector('#list').innerHTML = vendorList(); },
   'pick-vendor': b => { b.closest('form').elements.supplier.value = vendorByNo(b.dataset.no).name; main.querySelector('#vendor-matches').innerHTML = ''; },
+  'use-sizes': b => {
+    const form = b.closest('form');
+    useSizes(form, L.sizeLines(byNo(form.elements.customerNo.value)?.measurements)[Number(b.dataset.n)]);
+    keepDraft(form);
+  },
+  'add-sizes': b => {
+    b.insertAdjacentHTML('beforebegin', sizeFold('', 'Another person', true));
+    const name = b.previousElementSibling.querySelector('[data-part=person]');
+    name.value = ''; name.focus();
+  },
   'drop-photo': b => { picked.splice(Number(b.dataset.n), 1); showPhotos(); },
   view: b => {
     const src = b.querySelector('img').src;
@@ -692,7 +766,12 @@ function keepDraft(form) {
   if ('new' in form.dataset) sessionStorage.setItem(DRAFT, JSON.stringify(values(form)));
 }
 
-const values = form => ({ ...Object.fromEntries(new FormData(form)), id: form.dataset.id });
+function values(form) {
+  const v = { ...Object.fromEntries(new FormData(form)), id: form.dataset.id };
+  const boxes = [...form.querySelectorAll('.sizes')];
+  if (boxes.length) v.measurements = boxes.reduce((text, b) => L.mergeSizes(text, readSizes(b)), '');
+  return v;
+}
 
 main.addEventListener('input', e => {
   if (e.target.id === 'q') { ui.q = e.target.value; ui.shown = 40; main.querySelector('#list').innerHTML = orderList(); return; }
@@ -725,6 +804,22 @@ main.addEventListener('keydown', e => {
 main.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'photo-file') { addFiles([...t.files]); return; }
+  // A new order for somebody else: never carry over the sizes that were filled in for the first person.
+  if (t.dataset.part === 'person' && t.form.id === 'order-form' && 'new' in t.form.dataset) {
+    const form = t.form, box = t.closest('.sizes'); // loading other sizes replaces this field
+    const before = L.parseSizes(box.dataset.was);
+    if (!before || L.sameName(before.person, t.value)) return;
+    const own = L.sizeLines(byNo(form.elements.customerNo.value)?.measurements).find(l => L.sameName(L.parseSizes(l).person, t.value));
+    if (own) useSizes(form, own);
+    else {
+      box.querySelectorAll('[data-size]').forEach(i => { if (i.value === (before.values[i.dataset.size] || '')) i.value = ''; });
+      const other = box.querySelector('[data-part=other]');
+      if (other.value === before.other) other.value = '';
+      box.dataset.was = '';
+    }
+    keepDraft(form);
+    return;
+  }
   if (t.dataset.act === 'pick-status') { setStatus(t, t.dataset.id, t.value); return; }
   // A known number with no name typed yet: choose that customer straight away.
   if (t.name === 'phone' && t.form.id === 'order-form' && 'new' in t.form.dataset && !t.form.elements.name.value && !t.form.elements.customerNo.value) {

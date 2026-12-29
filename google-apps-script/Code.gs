@@ -34,6 +34,8 @@ const TABLES = {
       ['history', 'Status history', 'system'],
       ['id', 'ID (do not edit)', 'system'],
       ['customerNo', 'Customer ID', 'text'],
+      ['photos', 'Photos', 'text'],
+      ['measurements', 'Sizes', 'text'],
     ],
   },
   customers: {
@@ -49,6 +51,7 @@ const TABLES = {
       ['deliveryType', 'Delivery type', 'text'],
       ['notes', 'Notes', 'text'],
       ['id', 'ID (do not edit)', 'system'],
+      ['measurements', 'Sizes', 'text'],
     ],
   },
   purchases: {
@@ -87,6 +90,9 @@ const TABLES = {
 const NUMBERED = { orders: ['orderNo', 'VK-'], customers: ['customerNo', 'VC-'], vendors: ['vendorNo', 'VN-'] };
 
 const MAX_PHOTOS = 5;
+
+// Tells the app what this script can store. 2: order photos and sizes.
+const VERSION = 2;
 
 // Customer details that are copied from an order
 const CONTACT = ['name', 'phone', 'altPhone', 'social', 'age', 'address', 'deliveryType'];
@@ -161,6 +167,7 @@ function handle_(req) {
     const orders = readTable_('orders');
     const purchases = readTable_('purchases');
     return {
+      version: VERSION,
       orders: orders, customers: linkOld_('orders', orders, 'customers', linkCustomer_),
       purchases: purchases, vendors: linkOld_('purchases', purchases, 'vendors', linkVendor_),
     };
@@ -276,7 +283,7 @@ function saveRecord_(name, input) {
       if (ids.length > MAX_PHOTOS) throw new Error('Up to ' + MAX_PHOTOS + ' photos can be kept here.');
       change[f] = ids.map(function (x) { return 'https://drive.google.com/file/d/' + x + '/view'; }).join('\n');
     } else {
-      change[f] = String(input[f] === null ? '' : input[f]).slice(0, 2000);
+      change[f] = String(input[f] === null ? '' : input[f]).slice(0, f === 'measurements' ? 10000 : 2000);
     }
   });
 
@@ -309,7 +316,9 @@ function saveRecord_(name, input) {
     // A plain status or payment update never touches the customer.
     if (isNew || change.name !== undefined || change.phone !== undefined) {
       const chosen = input.customerNo !== undefined ? String(input.customerNo) : old.customerNo;
-      customer = linkCustomer_(openBook_('customers'), Object.assign({}, old, change), chosen, isNew);
+      const book = openBook_('customers');
+      customer = linkCustomer_(book, Object.assign({}, old, change), chosen, isNew);
+      if (customer && change.measurements) keepSizes_(book, customer, change.measurements);
       change.customerNo = customer ? customer.customerNo : '';
     }
   }
@@ -427,6 +436,22 @@ function linkCustomer_(book, order, chosenNo, isNew) {
   const details = {};
   CONTACT.forEach(function (f) { details[f] = order[f]; });
   return addToBook_(book, details);
+}
+
+/**
+ * Copies the sizes of an order to its customer. One line per person:
+ * "Self | 2026-12-30 | inch | Bust 34 | Waist 28". A line never replaces a more recent one.
+ */
+function keepSizes_(book, customer, line) {
+  const part = function (text, i) { return String(text.split('|')[i] || '').trim(); };
+  const lines = String(customer.measurements || '').split('\n').filter(Boolean);
+  const at = lines.findIndex(function (l) { return nameKey_(part(l, 0)) === nameKey_(part(line, 0)); });
+  if (at >= 0 && part(lines[at], 1) > part(line, 1)) return;
+  if (at >= 0) lines[at] = line; else lines.push(line);
+  const text = lines.join('\n');
+  if (text === customer.measurements) return;
+  customer.measurements = text;
+  writeCell_(book.t, book.rowOf[customer.id], 'measurements', text);
 }
 
 /** Gives records from before customers and vendors existed, or typed into the sheet, their ID. */

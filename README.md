@@ -53,18 +53,26 @@ Every customer gets a permanent ID such as `VC-0001` with their first order. The
 
 - **Taking an order:** search by name, number or ID and tap the customer, or type a known number. Their details fill in by themselves.
 - **Frequent customer:** the label appears after 3 orders. Cancelled and returned orders do not count.
-- **Notes:** keep sizes, measurements and preferences on the customer page. They are shown while you take the next order.
+- **Notes:** keep colours, fabrics and other preferences on the customer page. They are shown while you take the next order.
 - **Changed details:** a new order updates the customer's phone, address and other details.
 - **Older orders:** they get customer IDs automatically the first time the app refreshes.
+
+## Sizes for tailoring
+
+Sizes can be entered while taking an order, or on the customer page with **Edit customer**. One customer can have sizes for several people, for example `Self` and a daughter's name.
+
+- When a returning customer is chosen, tap a name under **Use saved sizes for**. If only one person is on file, the sizes fill in by themselves.
+- Each order keeps the sizes it was made with. The customer page always has the latest ones, with the date they were measured.
+- Changing inch to cm only changes the label; it does not convert the numbers.
 
 ## Vendors and sample photos
 
 Every vendor gets a permanent ID such as `VN-0001` with the first purchase from them. Vendors are recognised by name, so pick the suggestion while typing instead of spelling the name differently. To correct a name, use **Edit vendor**; past purchases follow.
 
 - **Purchases > Vendors** lists where you spent most. A vendor's page shows what you bought, how much, and every sample photo.
-- **Photos:** add up to 5 to a purchase or a vendor, from the camera or the gallery. They are made smaller before they are sent.
+- **Photos:** add up to 5 to an order, a purchase or a vendor, from the camera or the gallery. They are made smaller before they are sent.
 - **Where photos are kept:** in the folder `Vastrakala photos` in your Google Drive. The folder is private; the app shows photos only with your passcode. Do not move files out of that folder.
-- **Deleting** a photo, or a purchase with photos, moves the files to the Drive bin, where you can restore them for 30 days.
+- **Deleting** a photo, or an order or purchase with photos, moves the files to the Drive bin, where you can restore them for 30 days.
 
 ## AD and BS dates
 

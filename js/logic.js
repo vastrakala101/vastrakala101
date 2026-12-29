@@ -7,6 +7,9 @@ export const MEDIA = ['WhatsApp', 'TikTok', 'Messenger'];
 export const DELIVERY = ['Home', 'Branch'];
 export const CATEGORIES = ['Fabric', 'Ready-made stock', 'Stitching', 'Packaging', 'Delivery', 'Advertising', 'Other'];
 
+export const SIZES = ['Height', 'Shoulder', 'Bust', 'Waist', 'Hip', 'Front neck', 'Back neck', 'Armhole', 'Sleeve length', 'Sleeve round', 'Cuff round', 'Top length', 'Bottom length', 'Thigh', 'Bottom round'];
+export const UNITS = ['inch', 'cm'];
+
 export const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const sum = (list, f) => list.reduce((t, x) => t + num(f(x)), 0);
 
@@ -133,6 +136,41 @@ export function searchVendors(vendors, q) {
 
 /** Photos are kept as Drive links in the sheet; the app only needs their IDs. */
 export const photoIds = text => String(text || '').match(/[\w-]{20,}/g) || [];
+
+/* Sizes are kept as readable text in the sheet, one line per person:
+   "Self | 2026-12-30 | inch | Bust 34 | Waist 28 | Other: loose fit" */
+const clean = v => String(v ?? '').replace(/[|\r\n]+/g, ' ').trim();
+
+export function parseSizes(line) {
+  const [person, date, unit, ...rest] = String(line || '').split('|').map(x => x.trim());
+  if (!person) return null;
+  const set = { person, date: date || '', unit: UNITS.includes(unit) ? unit : 'inch', values: {}, other: '' };
+  for (const part of rest) {
+    if (part.startsWith('Other: ')) { set.other = part.slice(7); continue; }
+    const label = SIZES.find(s => part.startsWith(s + ' '));
+    if (label) set.values[label] = part.slice(label.length + 1);
+  }
+  return set;
+}
+
+/** Back to one line, or '' when no size was filled in. */
+export function formatSizes({ person, date, unit, values, other }) {
+  const parts = SIZES.filter(s => clean(values[s])).map(s => `${s} ${clean(values[s])}`);
+  if (clean(other)) parts.push('Other: ' + clean(other));
+  return parts.length ? [clean(person) || 'Self', date, unit, ...parts].join(' | ') : '';
+}
+
+export const sizeLines = text => String(text || '').split('\n').map(l => l.trim()).filter(l => parseSizes(l));
+
+/** Puts one person's line into a customer's sizes, unless a more recent one is there. */
+export function mergeSizes(text, line) {
+  const lines = sizeLines(text), one = parseSizes(line);
+  if (!one) return lines.join('\n');
+  const at = lines.findIndex(l => sameName(parseSizes(l).person, one.person));
+  if (at < 0) lines.push(line);
+  else if (parseSizes(lines[at]).date <= one.date) lines[at] = line;
+  return lines.join('\n');
+}
 
 /** Customers matching every word typed: name, any phone, social name or ID. */
 export function searchCustomers(customers, q) {
