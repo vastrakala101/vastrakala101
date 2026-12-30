@@ -11,7 +11,7 @@ Use the Google account that belongs to the business, because the sheet will hold
 1. Create a blank sheet at <https://sheets.new> and name it `Vastrakala`.
 2. Open **Extensions > Apps Script**. Delete what is in the editor, paste in everything from `google-apps-script/Code.gs`, and save.
 3. Go back to the sheet and reload the page. After a few seconds a **Vastrakala** menu appears next to Help.
-4. Choose **Vastrakala > Set up / change passcode**.##Suff1ns@2055 Google asks for permission the first time. It may say the app is not verified, because you wrote it yourself: choose **Advanced**, then **Go to (project name)**, then **Allow**. If the passcode box does not open afterwards, choose the menu item again.
+4. Choose **Vastrakala > Set up / change passcode**. Google asks for permission the first time. It may say the app is not verified, because you wrote it yourself: choose **Advanced**, then **Go to (project name)**, then **Allow**. If the passcode box does not open afterwards, choose the menu item again.
 5. Type a passcode of at least 8 characters. The **Orders**, **Customers**, **Purchases** and **Vendors** tabs are created.
    Then choose **Vastrakala > Allow photos** once.
 6. In the Apps Script tab, choose **Deploy > New deployment**. Click the gear and pick **Web app**, then set:
@@ -26,7 +26,7 @@ Use the Google account that belongs to the business, because the sheet will hold
 1. Create a repository at <https://github.com/new>, for example `vastrakala`. Make it **Public**; free GitHub accounts need that for Pages.
 2. Choose **uploading an existing file** and drag in: `index.html`, `style.css`, `sw.js`, `manifest.webmanifest`, `README.md`, and the folders `js`, `icons` and `google-apps-script`. Click **Commit changes**. To update the app later, upload the changed files the same way.
 3. Open **Settings > Pages**. Under **Branch** pick `main` and `/ (root)`, then **Save**.
-4. After a minute or two the app is live at `https://YOUR-USERNAME.github.io/vastrakala/`.
+4. After a minute or two the app is live at `https://YOUR-USERNAME.github.io/REPOSITORY-NAME/`. This shop's app is at <https://vastrakala101.github.io/vastrakala101/>.
 
 The repository is public, so never put your passcode, web app URL or customer data in it. The app does not need them there: you type them on the phone.
 
@@ -85,7 +85,7 @@ The Google Sheet always stores AD dates, so type AD dates (`2026-12-30`) if you 
 ## Good to know
 
 - **Editing the sheet directly is fine.** You can paste old orders in; the app gives them an order number when it next refreshes. Do not rename the column headings or change the ID column.
-- **No internet:** you can look at the last saved copy but not save. A half-written new order stays on the phone until you save it or close the app.
+- **No internet:** you can look at the last saved copy but not save. A half-written new order stays on the phone until you save it or close the app, but photos added to it are not kept if you leave the form.
 - **Two phones:** each one updates when you open the app or tap the refresh button.
 - **Lost phone:** change the passcode from the Vastrakala menu in the sheet. The old one stops working at once, but the copy already on that phone stays there.
 - **To change the passcode on your phone:** Settings > Disconnect this phone, then connect again.
